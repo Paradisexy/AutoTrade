@@ -1,0 +1,186 @@
+-- ============================================
+--  AUTO TRADE - Magnatas de Trocas
+--  Troca infinita sem precisar abrir a aba
+--  by Paradisexy | T = toggle
+-- ============================================
+local Players = game:GetService("Players")
+local UIS     = game:GetService("UserInputService")
+local player  = Players.LocalPlayer
+local pGui    = player:WaitForChild("PlayerGui")
+
+if pGui:FindFirstChild("AutoTrade") then pGui.AutoTrade:Destroy() end
+
+local cfg = { enabled = true, interval = 0.1 }
+local stats = { trades = 0, errors = 0 }
+local tradeRemotes = {}
+local lastBtn = nil
+
+-- Clique em botao: usa firesignal se o executor tiver, senao Activate
+local function clickButton(b)
+    if typeof(firesignal) == "function" then
+        local ok = pcall(function() firesignal(b.MouseButton1Click) end)
+        if ok then return end
+    end
+    pcall(function() b:Activate() end)
+end
+
+-- GUI
+local sg = Instance.new("ScreenGui"); sg.Name = "AutoTrade"; sg.ResetOnSpawn = false; sg.Parent = pGui
+local win = Instance.new("Frame"); win.Size = UDim2.new(0,220,0,110); win.Position = UDim2.new(0,10,1,-120)
+win.BackgroundColor3 = Color3.fromRGB(8,8,18); win.BorderSizePixel = 0; win.Active = true; win.Draggable = true; win.Parent = sg
+Instance.new("UICorner", win).CornerRadius = UDim.new(0,10)
+local ws = Instance.new("UIStroke", win); ws.Color = Color3.fromRGB(0,200,80); ws.Thickness = 1.5
+local hdr = Instance.new("Frame", win); hdr.Size = UDim2.new(1,0,0,30); hdr.BackgroundColor3 = Color3.fromRGB(0,130,50); hdr.BorderSizePixel = 0
+Instance.new("UICorner", hdr).CornerRadius = UDim.new(0,10)
+local titleL = Instance.new("TextLabel", hdr); titleL.Size = UDim2.new(1,-10,1,0); titleL.Position = UDim2.new(0,10,0,0)
+titleL.BackgroundTransparency = 1; titleL.Text = "💹  AUTO TRADE  |  by Paradisexy"; titleL.TextColor3 = Color3.fromRGB(255,255,255)
+titleL.TextSize = 11; titleL.Font = Enum.Font.GothamBold; titleL.TextXAlignment = Enum.TextXAlignment.Left
+local statusLbl = Instance.new("TextLabel", win); statusLbl.Size = UDim2.new(1,-10,0,18); statusLbl.Position = UDim2.new(0,8,0,34)
+statusLbl.BackgroundTransparency = 1; statusLbl.Text = "⚪ Iniciando..."; statusLbl.TextColor3 = Color3.fromRGB(180,180,180)
+statusLbl.TextSize = 10; statusLbl.Font = Enum.Font.Gotham; statusLbl.TextXAlignment = Enum.TextXAlignment.Left
+local tradesLbl = Instance.new("TextLabel", win); tradesLbl.Size = UDim2.new(1,-10,0,16); tradesLbl.Position = UDim2.new(0,8,0,54)
+tradesLbl.BackgroundTransparency = 1; tradesLbl.Text = "🔄 Trocas: 0"; tradesLbl.TextColor3 = Color3.fromRGB(0,220,100)
+tradesLbl.TextSize = 10; tradesLbl.Font = Enum.Font.Gotham; tradesLbl.TextXAlignment = Enum.TextXAlignment.Left
+local btn = Instance.new("TextButton", win); btn.Size = UDim2.new(1,-10,0,24); btn.Position = UDim2.new(0,5,0,76)
+btn.BackgroundColor3 = Color3.fromRGB(0,150,55); btn.Text = "✅  AUTO TRADE: LIGADO"; btn.TextColor3 = Color3.fromRGB(255,255,255)
+btn.TextSize = 10; btn.Font = Enum.Font.GothamBold; btn.BorderSizePixel = 0
+Instance.new("UICorner", btn).CornerRadius = UDim.new(0,6)
+
+local function setStatus(t, c)
+    statusLbl.Text = t; statusLbl.TextColor3 = c or Color3.fromRGB(180,180,180)
+    tradesLbl.Text = "🔄 Trocas: " .. stats.trades
+end
+
+local function toggle()
+    cfg.enabled = not cfg.enabled
+    if cfg.enabled then
+        btn.BackgroundColor3 = Color3.fromRGB(0,150,55); btn.Text = "✅  AUTO TRADE: LIGADO"; ws.Color = Color3.fromRGB(0,200,80)
+    else
+        btn.BackgroundColor3 = Color3.fromRGB(150,35,35); btn.Text = "❌  AUTO TRADE: DESLIGADO"; ws.Color = Color3.fromRGB(200,50,50)
+        setStatus("⛔ Desativado", Color3.fromRGB(220,80,80))
+    end
+end
+
+btn.MouseButton1Click:Connect(toggle)
+
+UIS.InputBegan:Connect(function(inp, gp)
+    if gp then return end
+    if inp.KeyCode == Enum.KeyCode.T then toggle() end
+end)
+
+-- Scan remotes
+local function isTradeRemote(obj)
+    if not (obj:IsA("RemoteEvent") or obj:IsA("RemoteFunction")) then return false end
+    local n = obj.Name:lower()
+    return n:find("trade") or n:find("troca") or n:find("stock")
+        or n:find("buy") or n:find("sell") or n:find("market")
+        or n:find("exchange") or n:find("invest")
+end
+
+local function scanRemotes()
+    tradeRemotes = {}
+    for _, obj in ipairs(game:GetDescendants()) do
+        if isTradeRemote(obj) then
+            table.insert(tradeRemotes, obj)
+        end
+    end
+    return #tradeRemotes
+end
+
+-- Encontrar botao Troca
+local function findTradeBtn()
+    for _, g in ipairs(pGui:GetChildren()) do
+        if not g:IsA("ScreenGui") or g.Name == "AutoTrade" then continue end
+        for _, obj in ipairs(g:GetDescendants()) do
+            if obj:IsA("TextButton") and obj.Visible then
+                local t = obj.Text:lower()
+                if t == "troca" or t == "trade" or t == "trocar" then return obj end
+                if t:find("troca") and not t:find("auto") then return obj end
+            end
+        end
+    end
+    return nil
+end
+
+-- Ligar troca automatica do jogo
+local function tryEnableGameAutoTrade()
+    for _, g in ipairs(pGui:GetChildren()) do
+        if not g:IsA("ScreenGui") or g.Name == "AutoTrade" then continue end
+        for _, obj in ipairs(g:GetDescendants()) do
+            if obj:IsA("TextButton") or obj:IsA("ImageButton") then
+                local t = obj:IsA("TextButton") and obj.Text:lower() or ""
+                local n = obj.Name:lower()
+                if n:find("auto") or t:find("auto") then
+                    if t:find("desligado") or t:find("off") then
+                        clickButton(obj)
+                        setStatus("🔄 Troca Auto do jogo LIGADA!", Color3.fromRGB(0,220,100))
+                        return true
+                    end
+                end
+            end
+        end
+    end
+    return false
+end
+
+-- Observer: novos remotes
+game.DescendantAdded:Connect(function(obj)
+    if isTradeRemote(obj) then
+        table.insert(tradeRemotes, obj)
+        setStatus("📡 Remote detectado: " .. obj.Name, Color3.fromRGB(0,200,255))
+    end
+end)
+
+-- Loop principal
+local autoCheckT = 0
+task.spawn(function()
+    task.wait(2)
+    local found = scanRemotes()
+    setStatus("📡 " .. found .. " remote(s) encontrado(s)", Color3.fromRGB(0,180,255))
+
+    while true do
+        task.wait(cfg.interval)
+        if not cfg.enabled then continue end
+
+        autoCheckT = autoCheckT + cfg.interval
+        if autoCheckT >= 5 then autoCheckT = 0; tryEnableGameAutoTrade() end
+
+        local ok = false
+
+        -- Metodo 1: FireServer nos remotes detectados
+        for _, remote in ipairs(tradeRemotes) do
+            local success = pcall(function()
+                if remote:IsA("RemoteEvent") then
+                    remote:FireServer()
+                else
+                    remote:InvokeServer()
+                end
+            end)
+            if success then
+                stats.trades = stats.trades + 1
+                ok = true
+            end
+        end
+
+        -- Metodo 2: Clicar botao Troca (GUI aberta)
+        if not lastBtn or not lastBtn.Parent then lastBtn = findTradeBtn() end
+        if lastBtn and lastBtn.Visible then
+            clickButton(lastBtn)
+            stats.trades = stats.trades + 1
+            ok = true
+        end
+
+        if ok then
+            setStatus("💹 Trocando! [T = toggle]", Color3.fromRGB(0,220,100))
+        else
+            stats.errors = stats.errors + 1
+            if stats.errors % 30 == 0 then scanRemotes(); lastBtn = nil end
+            setStatus("⚠️ Abra o terminal uma vez...", Color3.fromRGB(255,180,0))
+        end
+
+        tradesLbl.Text = "🔄 Trocas: " .. stats.trades
+    end
+end)
+
+setStatus("⚪ Pronto! Abra o terminal uma vez.", Color3.fromRGB(180,180,180))
+print("[AutoTrade] by Paradisexy | T = toggle")
